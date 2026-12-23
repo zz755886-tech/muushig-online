@@ -18,7 +18,7 @@ function makeDeck() {
 }
 
 async function hashPassword(password, salt = "muushig-salt") {
-  const data = new TextEncoder().encode(`${salt}:${password}`);
+  const data = new TextEncoder().encode(salt + ":" + password);
   const buf = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -33,7 +33,7 @@ async function addToLobby(kv, room) {
   list = list.filter((r) => r.code !== room.code && Date.now() - r.updatedAt < 86400000);
   list.unshift({
     code: room.code,
-    title: room.title || `Ширээ ${room.code}`,
+    title: room.title || ("Ширээ " + room.code),
     state: room.state,
     maxPlayers: room.maxPlayers || 5,
     playerCount: room.players.length,
@@ -74,7 +74,7 @@ async function runBotsAuto(kv, room, key) {
       continue;
     }
 
-    const leadSuit = room.table[0]?.card?.s;
+    const leadSuit = room.table[0] && room.table[0].card ? room.table[0].card.s : null;
     const sameSuitIdx = leadSuit ? current.hand.findIndex((c) => c.s === leadSuit) : -1;
     const cIdx = sameSuitIdx >= 0 ? sameSuitIdx : 0;
     const [card] = current.hand.splice(cIdx, 1);
@@ -110,27 +110,27 @@ export default {
       if (uname.length < 2 || String(password || "").length < 4) {
         return json({ error: "Нэр (2+ тэмдэгт) болон нууц үг (4+ тэмдэгт) оруулна уу" }, 400);
       }
-      const key = `user:${uname}`;
+      const key = "user:" + uname;
       if (await env.MUUSHIG_DB.get(key)) return json({ error: "Энэ нэр бүртгэлтэй байна" }, 409);
       const token = crypto.randomUUID();
       const uid = String(Math.floor(100000 + Math.random() * 900000));
       const user = { username: uname, uid, avatar: "", passwordHash: await hashPassword(password), token, played: 0, wins: 0, points: 0, createdAt: Date.now() };
       await env.MUUSHIG_DB.put(key, JSON.stringify(user));
-      await env.MUUSHIG_DB.put(`session:${token}`, uname, { expirationTtl: 604800 });
+      await env.MUUSHIG_DB.put("session:" + token, uname, { expirationTtl: 604800 });
       return json({ username: uname, uid, avatar: "", token, played: 0, wins: 0, points: 0 });
     }
 
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
       const { username, password } = await request.json().catch(() => ({}));
       const uname = normUser(username);
-      const raw = await env.MUUSHIG_DB.get(`user:${uname}`);
+      const raw = await env.MUUSHIG_DB.get("user:" + uname);
       if (!raw) return json({ error: "Хэрэглэгч олдсонгүй" }, 404);
       const user = JSON.parse(raw);
       if (user.passwordHash !== (await hashPassword(password))) return json({ error: "Нууц үг буруу байна" }, 401);
       const token = crypto.randomUUID();
       user.token = token;
-      await env.MUUSHIG_DB.put(`user:${uname}`, JSON.stringify(user));
-      await env.MUUSHIG_DB.put(`session:${token}`, uname, { expirationTtl: 604800 });
+      await env.MUUSHIG_DB.put("user:" + uname, JSON.stringify(user));
+      await env.MUUSHIG_DB.put("session:" + token, uname, { expirationTtl: 604800 });
       return json({ username: user.username, uid: user.uid || "100001", avatar: user.avatar || "", token, played: user.played || 0, wins: user.wins || 0, points: user.points || 0 });
     }
 
@@ -150,11 +150,11 @@ export default {
       if (withBots) {
         for (let i = 0; i < cap - 1; i++) {
           const bp = BOT_PROFILES[i % BOT_PROFILES.length];
-          players.push({ id: `bot_${crypto.randomUUID().slice(0, 6)}`, name: bp.name, avatar: bp.avatar, score: 15, hand: [], isBot: true, action: null });
+          players.push({ id: "bot_" + crypto.randomUUID().slice(0, 6), name: bp.name, avatar: bp.avatar, score: 15, hand: [], isBot: true, action: null });
         }
       }
       const room = { code, title: String(title || "Ширээ 39").slice(0, 30), pin: cleanPin, maxPlayers: cap, state: "lobby", players, deckCount: 32, trump: null, table: [], turnIndex: 0, updatedAt: Date.now() };
-      const key = `room:${code}`;
+      const key = "room:" + code;
       if (room.players.length >= 2) {
         await dealAuto(room);
         await runBotsAuto(env.MUUSHIG_DB, room, key);
@@ -167,7 +167,7 @@ export default {
 
     if (url.pathname === "/api/room/join" && request.method === "POST") {
       const { code, name, avatar, pin } = await request.json().catch(() => ({}));
-      const key = `room:${String(code || "").toUpperCase()}`;
+      const key = "room:" + String(code || "").toUpperCase();
       const raw = await env.MUUSHIG_DB.get(key);
       if (!raw) return json({ error: "Өрөө олдсонгүй" }, 404);
       const room = JSON.parse(raw);
@@ -189,14 +189,14 @@ export default {
     if (url.pathname === "/api/room/state" && request.method === "GET") {
       const code = (url.searchParams.get("code") || "").toUpperCase();
       const pid = url.searchParams.get("pid") || "";
-      const raw = await env.MUUSHIG_DB.get(`room:${code}`);
+      const raw = await env.MUUSHIG_DB.get("room:" + code);
       if (!raw) return json({ error: "Өрөө олдсонгүй" }, 404);
       return json({ room: sanitize(JSON.parse(raw), pid) });
     }
 
     if (url.pathname === "/api/room/action" && request.method === "POST") {
       const { code, pid, action } = await request.json().catch(() => ({}));
-      const key = `room:${String(code || "").toUpperCase()}`;
+      const key = "room:" + String(code || "").toUpperCase();
       const raw = await env.MUUSHIG_DB.get(key);
       if (!raw) return json({ error: "Өрөө олдсонгүй" }, 404);
       const room = JSON.parse(raw);
@@ -210,7 +210,7 @@ export default {
 
     if (url.pathname === "/api/room/play" && request.method === "POST") {
       const { code, pid, cardId } = await request.json().catch(() => ({}));
-      const key = `room:${String(code || "").toUpperCase()}`;
+      const key = "room:" + String(code || "").toUpperCase();
       const raw = await env.MUUSHIG_DB.get(key);
       if (!raw) return json({ error: "Өрөө олдсонгүй" }, 404);
       const room = JSON.parse(raw);
@@ -249,7 +249,7 @@ function sanitize(room, myPid) {
     deckCount: room.deckCount ?? 32,
     trump: room.trump,
     table: room.table,
-    turnPid: room.players[room.turnIndex]?.id || null,
+    turnPid: room.players[room.turnIndex] ? room.players[room.turnIndex].id : null,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -307,7 +307,6 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f7f9f8;
 .seat{display:flex;flex-direction:column;align-items:center;position:relative}
 .av-wrap{position:relative;width:66px;height:66px}
 .av{width:66px;height:66px;border-radius:50%;background:#d8dedd;color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;overflow:hidden;border:3px solid transparent}
-.av img{width:100%;height:100%;object-fit:cover}
 .av.turn{border-color:#78ff1e;box-shadow:0 0 0 2px rgba(120,255,30,.35)}
 .score-badge{position:absolute;right:-4px;bottom:0;background:#5b6264;color:#fff;font-size:12px;font-weight:700;padding:1px 5px;border-radius:3px}
 .seat-name{font-size:16px;font-weight:600;margin-top:4px;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -331,7 +330,6 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f7f9f8;
 .modal.open{display:flex}
 .modal-card{background:#fff;color:#111;border-radius:16px;padding:18px;width:100%;max-width:340px}
 </style></head><body>
-
 <div id="authGate" class="auth-wrap">
   <div class="auth-card">
     <h2 style="margin:0 0 6px">Муушиг Онлайн</h2>
@@ -342,7 +340,6 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f7f9f8;
     <button id="btnRegister" class="btn-sec" type="button">Бүртгүүлэх</button>
   </div>
 </div>
-
 <div id="appShell" class="app-shell">
   <div id="homeScreen" class="screen active">
     <div class="home-head">Муушиг</div>
@@ -367,7 +364,6 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f7f9f8;
       <div id="roomsList"></div>
     </div>
   </div>
-
   <div id="profileScreen" class="screen">
     <div class="home-head">Миний</div>
     <div class="prof-top">
@@ -386,13 +382,11 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f7f9f8;
     </div>
     <div style="padding:0 16px"><button id="btnLogout" class="btn-danger" type="button">Гарах</button></div>
   </div>
-
   <div class="bnav">
     <button id="tabHome" class="on" type="button"><span>🪑</span><span>Ширээ</span></button>
     <button id="tabProfile" type="button"><span>👤</span><span>Миний</span></button>
   </div>
 </div>
-
 <div id="gameScreen">
   <div class="g-top">
     <div style="display:flex;align-items:center;gap:8px">
@@ -425,7 +419,6 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f7f9f8;
     <div id="handFan" class="hand-fan"></div>
   </div>
 </div>
-
 <div id="createModal" class="modal">
   <div class="modal-card">
     <h3 style="margin-top:0">Цоожтой ширээ үүсгэх</h3>
@@ -436,7 +429,6 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f7f9f8;
     <button id="btnCreateCancel" class="btn-outline" style="margin-bottom:0" type="button">Болих</button>
   </div>
 </div>
-
 <div id="joinModal" class="modal">
   <div class="modal-card">
     <h3 style="margin-top:0">Цоожтой ширээнд суух</h3>
@@ -446,12 +438,10 @@ body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#f7f9f8;
     <button id="btnJoinCancel" class="btn-outline" style="margin-bottom:0" type="button">Болих</button>
   </div>
 </div>
-
 <script>
 let roomCode="", pid="", timer=null;
 let user = JSON.parse(localStorage.getItem("muushig_profile") || "null");
 const $ = id => document.getElementById(id);
-
 function init(){
   $("btnLogin").onclick = () => auth("login");
   $("btnRegister").onclick = () => auth("register");
@@ -469,14 +459,13 @@ function init(){
   $("btnBack").onclick = backHome;
   $("btnMenu").onclick = e => { e.stopPropagation(); $("menuPop").classList.toggle("open"); };
   document.addEventListener("click", () => $("menuPop").classList.remove("open"));
-  $("mCopy").onclick = () => { navigator.clipboard?.writeText(roomCode); alert("Код: " + roomCode); };
+  $("mCopy").onclick = () => { if(navigator.clipboard) navigator.clipboard.writeText(roomCode); alert("Код: " + roomCode); };
   $("mLeave").onclick = backHome;
   $("btnIn").onclick = () => sendAction("in");
   $("btnFold").onclick = () => sendAction("fold");
   $("btnChat").onclick = () => alert("Чат тун удахгүй холбогдоно.");
   syncGate();
 }
-
 function syncGate(){
   if(user && user.username){
     $("authGate").style.display = "none";
@@ -492,7 +481,6 @@ function syncGate(){
     $("appShell").classList.remove("active");
   }
 }
-
 function switchTab(t){
   $("homeScreen").classList.toggle("active", t==="home");
   $("profileScreen").classList.toggle("active", t==="profile");
@@ -500,26 +488,18 @@ function switchTab(t){
   $("tabProfile").classList.toggle("on", t==="profile");
   if(t==="home") loadLobby();
 }
-
 async function auth(mode){
   const r = await fetch("/api/auth/"+mode, {
     method:"POST", headers:{"content-type":"application/json"},
     body: JSON.stringify({username:$("uName").value.trim(), password:$("uPass").value})
   }).then(x=>x.json());
   if(r.error) return alert(r.error);
-  user = r;
-  localStorage.setItem("muushig_profile", JSON.stringify(user));
-  syncGate();
+  user = r; localStorage.setItem("muushig_profile", JSON.stringify(user)); syncGate();
 }
-
 function logout(){
-  clearInterval(timer); roomCode = "";
-  $("gameScreen").classList.remove("active");
-  user = null;
-  localStorage.removeItem("muushig_profile");
-  syncGate();
+  clearInterval(timer); roomCode = ""; $("gameScreen").classList.remove("active");
+  user = null; localStorage.removeItem("muushig_profile"); syncGate();
 }
-
 async function loadLobby(){
   const r = await fetch("/api/lobby").then(x=>x.json());
   const el = $("roomsList"); el.innerHTML="";
@@ -531,7 +511,6 @@ async function loadLobby(){
     row.appendChild(btn); el.appendChild(row);
   });
 }
-
 async function quickPlay(){
   const r = await fetch("/api/room/create", {
     method:"POST", headers:{"content-type":"application/json"},
@@ -540,7 +519,6 @@ async function quickPlay(){
   if(r.error) return alert(r.error);
   enter(r);
 }
-
 async function createRoom(){
   const r = await fetch("/api/room/create", {
     method:"POST", headers:{"content-type":"application/json"},
@@ -549,7 +527,6 @@ async function createRoom(){
   if(r.error) return alert(r.error);
   $("createModal").classList.remove("open"); enter(r);
 }
-
 async function joinRoom(){
   const r = await fetch("/api/room/join", {
     method:"POST", headers:{"content-type":"application/json"},
@@ -558,7 +535,6 @@ async function joinRoom(){
   if(r.error) return alert(r.error);
   $("joinModal").classList.remove("open"); enter(r);
 }
-
 async function quickJoin(code, locked){
   const pin = locked ? (prompt("PIN код:")||"") : "";
   const r = await fetch("/api/room/join", {
@@ -568,38 +544,27 @@ async function quickJoin(code, locked){
   if(r.error) return alert(r.error);
   enter(r);
 }
-
 function enter(r){
   roomCode=r.code; pid=r.pid; $("gameScreen").classList.add("active");
-  render(r.room);
-  clearInterval(timer); timer=setInterval(poll, 2000);
+  render(r.room); clearInterval(timer); timer=setInterval(poll, 2000);
 }
 function backHome(){ clearInterval(timer); roomCode=""; $("gameScreen").classList.remove("active"); loadLobby(); }
 async function poll(){ if(!roomCode) return; const r=await fetch("/api/room/state?code="+roomCode+"&pid="+pid).then(x=>x.json()); if(r.room) render(r.room); }
 async function sendAction(action){ const r=await fetch("/api/room/action",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:roomCode,pid,action})}).then(x=>x.json()); if(r.error) return alert(r.error); render(r.room); }
 async function playCard(cardId){ const r=await fetch("/api/room/play",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:roomCode,pid,cardId})}).then(x=>x.json()); if(r.error) return alert(r.error); render(r.room); }
-
 function svgCard(c, onPick){
   const red = (c.s==="♥" || c.s==="♦");
   const col = red ? "#d92d20" : "#111827";
-  const wrap = document.createElement("div");
-  wrap.className = "svg-card";
-  wrap.innerHTML = `<svg viewBox="0 0 80 120" width="64" height="96">
-    <rect x="1" y="1" width="78" height="118" rx="9" fill="#fff" stroke="#cbd5e1" stroke-width="1.5"/>
-    <text x="9" y="23" fill="${col}" font-size="18" font-weight="800" font-family="system-ui">${c.r}</text>
-    <text x="10" y="40" fill="${col}" font-size="16" font-family="system-ui">${c.s}</text>
-    <text x="40" y="78" text-anchor="middle" fill="${col}" font-size="40" font-family="system-ui">${c.s}</text>
-  </svg>`;
+  const wrap = document.createElement("div"); wrap.className = "svg-card";
+  wrap.innerHTML = '<svg viewBox="0 0 80 120" width="64" height="96"><rect x="1" y="1" width="78" height="118" rx="9" fill="#fff" stroke="#cbd5e1" stroke-width="1.5"/><text x="9" y="23" fill="'+col+'" font-size="18" font-weight="800" font-family="system-ui">'+c.r+'</text><text x="10" y="40" fill="'+col+'" font-size="16" font-family="system-ui">'+c.s+'</text><text x="40" y="78" text-anchor="middle" fill="'+col+'" font-size="40" font-family="system-ui">'+c.s+'</text></svg>';
   if(onPick) wrap.onclick = () => onPick(c.id);
   return wrap;
 }
-
 function makeSeat(p, isTurn){
   const s = document.createElement("div"); s.className="seat";
   const wrap = document.createElement("div"); wrap.className="av-wrap";
   const av = document.createElement("div"); av.className="av"+(isTurn?" turn":"");
-  if(p.avatar){ const img=document.createElement("img"); img.src=p.avatar; av.appendChild(img); }
-  else av.textContent="👤";
+  av.textContent="👤";
   const badge = document.createElement("div"); badge.className="score-badge"; badge.textContent=p.score ?? 15;
   wrap.appendChild(av); wrap.appendChild(badge);
   const nm = document.createElement("div"); nm.className="seat-name"; nm.textContent=p.name;
@@ -607,7 +572,6 @@ function makeSeat(p, isTurn){
   if(p.action){ const a=document.createElement("div"); a.className="seat-act"; a.textContent=p.action; s.appendChild(a); }
   return s;
 }
-
 function render(room){
   $("rTitle").textContent = (room.locked?"🔒 ":"")+(room.title||"Ширээ 39");
   $("deckCount").textContent = room.deckCount ?? 32;
@@ -623,6 +587,5 @@ function render(room){
   const hf = $("handFan"); hf.innerHTML="";
   (me && me.hand ? me.hand : []).forEach(c=>hf.appendChild(svgCard(c, playCard)));
 }
-
 init();
 </script></body></html>`;

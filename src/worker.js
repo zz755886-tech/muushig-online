@@ -257,15 +257,15 @@ button{cursor:pointer;font-weight:700;background:#f59e0b;color:#111}
     <input id="uName" placeholder="Хэрэглэгчийн нэр (ж: bold)">
     <input id="uPass" type="password" placeholder="Нууц үг (4+ тэмдэгт)">
     <div class="row">
-      <button onclick="auth('login')">Нэвтрэх</button>
-      <button class="btn-green" onclick="auth('register')">Бүртгүүлэх</button>
+      <button id="btnLogin" type="button">Нэвтрэх</button>
+      <button id="btnRegister" class="btn-green" type="button">Бүртгүүлэх</button>
     </div>
   </div>
 
   <div id="lobby" style="display:none">
     <div style="display:flex;justify-content:space-between;align-items:center">
       <div>Нэвтэрсэн: <b id="meLabel"></b></div>
-      <button class="btn-gray" style="width:auto;padding:6px 12px" onclick="logout()">Гарах</button>
+      <button id="btnLogout" class="btn-gray" style="width:auto;padding:6px 12px" type="button">Гарах</button>
     </div>
     <input id="name" placeholder="Ширээн дээр харагдах нэр">
     <input id="title" placeholder="Ширээний нэр (ж: Найзуудын ширээ)">
@@ -274,13 +274,13 @@ button{cursor:pointer;font-weight:700;background:#f59e0b;color:#111}
       <select id="maxPlayers"><option value="2">2 хүн</option><option value="4" selected>4 хүн</option><option value="5">5 хүн</option></select>
     </div>
     <label style="display:flex;align-items:center;gap:8px;margin:6px 0"><input id="withBots" type="checkbox" style="width:auto"> Хоосон суудалд бот нэмэх (шууд соло)</label>
-    <button onclick="createRoom()">+ Шинэ өрөө нээх</button>
+    <button id="btnCreate" type="button">+ Шинэ өрөө нээх</button>
     <div class="row">
       <input id="code" placeholder="Өрөөний код (4 үсэг/тоо)">
       <input id="joinPin" placeholder="PIN (хэрэв түгжээтэй бол)">
     </div>
-    <button class="btn-green" onclick="joinRoom()">Өрөөнд орох</button>
-    <h3>Идэвхтэй ширээнүүд <button class="btn-gray" style="width:auto;padding:4px 10px" onclick="loadLobby()">Шинэчлэх</button></h3>
+    <button id="btnJoin" class="btn-green" type="button">Өрөөнд орох</button>
+    <h3>Идэвхтэй ширээнүүд <button id="btnRefresh" class="btn-gray" style="width:auto;padding:4px 10px" type="button">Шинэчлэх</button></h3>
     <div id="roomsList"></div>
   </div>
 
@@ -289,26 +289,35 @@ button{cursor:pointer;font-weight:700;background:#f59e0b;color:#111}
     <div id="trump"></div>
     <div id="players"></div>
     <div class="row">
-      <button class="btn-green" onclick="addBot()">+ Бот нэмэх</button>
-      <button onclick="startGame()">Хөзөр тараах</button>
+      <button id="btnAddBot" class="btn-green" type="button">+ Бот нэмэх</button>
+      <button id="btnStart" type="button">Хөзөр тараах</button>
     </div>
     <h4>Ширээ</h4>
     <div id="table"></div>
     <h4>Миний хөзөр</h4>
     <div id="hand"></div>
     <p id="status"></p>
-    <button class="btn-gray" onclick="backLobby()">Лобби руу буцах</button>
+    <button id="btnBack" class="btn-gray" type="button">Лобби руу буцах</button>
   </div>
 </div>
 <script>
 let roomCode="", pid="", timer=null, currentUser=localStorage.getItem("muushig_user")||"";
 function init(){
-  if(currentUser){ showLobby(); }
+  document.getElementById("btnLogin").onclick=()=>auth("login");
+  document.getElementById("btnRegister").onclick=()=>auth("register");
+  document.getElementById("btnLogout").onclick=logout;
+  document.getElementById("btnCreate").onclick=createRoom;
+  document.getElementById("btnJoin").onclick=joinRoom;
+  document.getElementById("btnRefresh").onclick=loadLobby;
+  document.getElementById("btnAddBot").onclick=addBot;
+  document.getElementById("btnStart").onclick=startGame;
+  document.getElementById("btnBack").onclick=backLobby;
+  if(currentUser) showLobby();
 }
 async function auth(mode){
   const username=document.getElementById("uName").value.trim();
   const password=document.getElementById("uPass").value;
-  const r=await fetch("/api/auth/"+mode,{method:"POST",body:JSON.stringify({username,password})}).then(x=>x.json());
+  const r=await fetch("/api/auth/"+mode,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username,password})}).then(x=>x.json());
   if(r.error) return alert(r.error);
   currentUser=r.username;
   localStorage.setItem("muushig_user",currentUser);
@@ -327,12 +336,22 @@ async function loadLobby(){
   const r=await fetch("/api/lobby").then(x=>x.json());
   const el=document.getElementById("roomsList");
   const rooms=r.rooms||[];
-  el.innerHTML=rooms.length?rooms.map(rm=>'<div class="room-card"><div><b>'+(rm.locked?"🔒 ":"")+rm.title+'</b><br><small>Код: '+rm.code+' • '+rm.playerCount+'/'+rm.maxPlayers+'</small></div><button class="btn-green" style="width:auto;padding:8px 14px" onclick="quickJoin(\''+rm.code+'\','+rm.locked+')">Орох</button></div>').join(""):"<p>Одоогоор нээлттэй ширээ алга.</p>";
+  el.innerHTML="";
+  if(!rooms.length){ el.innerHTML="<p>Одоогоор нээлттэй ширээ алга.</p>"; return; }
+  rooms.forEach(rm=>{
+    const row=document.createElement("div"); row.className="room-card";
+    const info=document.createElement("div");
+    info.innerHTML="<b>"+(rm.locked?"🔒 ":"")+rm.title+"</b><br><small>Код: "+rm.code+" • "+rm.playerCount+"/"+rm.maxPlayers+"</small>";
+    const btn=document.createElement("button");
+    btn.className="btn-green"; btn.style.width="auto"; btn.style.padding="8px 14px"; btn.type="button"; btn.textContent="Орох";
+    btn.onclick=()=>quickJoin(rm.code,rm.locked);
+    row.appendChild(info); row.appendChild(btn); el.appendChild(row);
+  });
 }
 async function quickJoin(code,locked){
   const pin=locked?prompt("Өрөөний PIN кодыг оруулна уу:")||"":"";
   const name=document.getElementById("name").value.trim()||currentUser||"Тоглогч";
-  const r=await fetch("/api/room/join",{method:"POST",body:JSON.stringify({code,name,pin})}).then(x=>x.json());
+  const r=await fetch("/api/room/join",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code,name,pin})}).then(x=>x.json());
   if(r.error) return alert(r.error);
   enter(r);
 }
@@ -342,7 +361,7 @@ async function createRoom(){
   const pin=document.getElementById("pin").value.trim();
   const maxPlayers=Number(document.getElementById("maxPlayers").value);
   const withBots=document.getElementById("withBots").checked;
-  const r=await fetch("/api/room/create",{method:"POST",body:JSON.stringify({name,title,pin,maxPlayers,withBots})}).then(x=>x.json());
+  const r=await fetch("/api/room/create",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name,title,pin,maxPlayers,withBots})}).then(x=>x.json());
   if(r.error) return alert(r.error);
   enter(r);
 }
@@ -350,7 +369,7 @@ async function joinRoom(){
   const name=document.getElementById("name").value.trim()||currentUser||"Тоглогч";
   const code=document.getElementById("code").value.trim().toUpperCase();
   const pin=document.getElementById("joinPin").value.trim();
-  const r=await fetch("/api/room/join",{method:"POST",body:JSON.stringify({code,name,pin})}).then(x=>x.json());
+  const r=await fetch("/api/room/join",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code,name,pin})}).then(x=>x.json());
   if(r.error) return alert(r.error);
   enter(r);
 }
@@ -366,35 +385,42 @@ function enter(r){
 function backLobby(){ clearInterval(timer); roomCode=""; showLobby(); }
 async function poll(){
   if(!roomCode) return;
-  const r=await fetch('/api/room/state?code='+roomCode+'&pid='+pid).then(x=>x.json());
+  const r=await fetch("/api/room/state?code="+roomCode+"&pid="+pid).then(x=>x.json());
   if(r.room) render(r.room);
 }
 async function addBot(){
-  const r=await fetch("/api/room/add-bot",{method:"POST",body:JSON.stringify({code:roomCode,pid})}).then(x=>x.json());
+  const r=await fetch("/api/room/add-bot",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:roomCode,pid})}).then(x=>x.json());
   if(r.error) return alert(r.error);
   render(r.room);
 }
 async function startGame(){
-  const r=await fetch("/api/room/start",{method:"POST",body:JSON.stringify({code:roomCode,pid})}).then(x=>x.json());
+  const r=await fetch("/api/room/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:roomCode,pid})}).then(x=>x.json());
   if(r.error) return alert(r.error);
   render(r.room);
 }
 async function playCard(cardId){
-  const r=await fetch("/api/room/play",{method:"POST",body:JSON.stringify({code:roomCode,pid,cardId})}).then(x=>x.json());
+  const r=await fetch("/api/room/play",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:roomCode,pid,cardId})}).then(x=>x.json());
   if(r.error) return alert(r.error);
   render(r.room);
 }
-function cardEl(c,fn){
-  const red=(c.s==="♥"||c.s==="♦")?"red":"";
-  return '<div class="card '+red+'"'+(fn?' onclick="'+fn+'"':'')+'>'+c.r+c.s+'</div>';
+function renderCards(targetId,cards,onPick){
+  const el=document.getElementById(targetId);
+  el.innerHTML="";
+  (cards||[]).forEach(c=>{
+    const d=document.createElement("div");
+    d.className="card"+((c.s==="♥"||c.s==="♦")?" red":"");
+    d.textContent=c.r+c.s;
+    if(onPick) d.onclick=()=>onPick(c.id);
+    el.appendChild(d);
+  });
 }
 function render(room){
   document.getElementById("rTitle").textContent=(room.locked?"🔒 ":"")+(room.title||"");
   document.getElementById("trump").innerHTML=room.trump?"Козер: <b>"+room.trump.r+room.trump.s+"</b>":"";
   document.getElementById("players").innerHTML=room.players.map(p=>'<div>'+(room.turnPid===p.id?'<span class="pill">ЭЭЛЖ</span> ':'')+p.name+(p.isBot?' 🤖':'')+' ('+p.handCount+' ш)</div>').join("");
-  document.getElementById("table").innerHTML=(room.table||[]).map(t=>cardEl(t.card,"")).join("");
+  renderCards("table",(room.table||[]).map(t=>t.card),null);
   const me=room.players.find(p=>p.id===pid);
-  document.getElementById("hand").innerHTML=(me&&me.hand?me.hand:[]).map(c=>cardEl(c,"playCard('"+c.id+"')")).join("");
+  renderCards("hand",me&&me.hand?me.hand:[],playCard);
   document.getElementById("status").textContent=room.state==="lobby"?"Бот нэмээд эсвэл найзуудаа орохоор 'Хөзөр тараах' дарна уу.":(room.turnPid===pid?"ТАНЫ ЭЭЛЖ! Хөзрөө дарж хаяна уу.":"Бусад тоглогчийг хүлээж байна...");
 }
 init();

@@ -1,0 +1,7 @@
+name = "muushig-online"
+main = "src/worker.js"
+compatibility_date = "2026-12-23"
+
+[[kv_namespaces]]
+binding = "MUUSHIG_DB"
+id = "ТАНЫ_KV_NAMESPACE_ID"
